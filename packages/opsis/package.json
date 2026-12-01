@@ -1,6 +1,6 @@
 {
   "name": "opsis",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Markerless WebAR world tracking (SLAM) on WebGPU and WebGL, for any engine.",
   "license": "UNLICENSED",
   "type": "module",
@@ -29,6 +29,7 @@
   },
   "files": [
     "dist",
+    "tools/video-sensors.py",
     "wasm/opsis.js",
     "wasm/opsis.d.ts",
     "wasm/opsis_bg.wasm"

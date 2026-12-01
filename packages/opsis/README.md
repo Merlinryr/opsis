@@ -105,7 +105,14 @@ const replay = await start({ replay: { video, sensors }, fov: 69 }); // video: B
 
 A replay pauses (`status` `"paused"`) at the end of the clip; `resume()` plays it again on a new map. Pass the `fov` and `sensorDelay` the recording phone uses: they are not in the file. `examples/camera.html?replay=clip.webm` replays `clip.webm` with `clip.json`.
 
-A video shot without Opsis has no sensor file. `tools/video-sensors.py <video> [--fov 69]` (Python, OpenCV) estimates one: the rotation between frames stands in for the gyro, and the vertical vanishing point (walls, window frames, furniture) for gravity. It writes `<video>.json` with no `motion` (no scale). It needs verticals in view, and fast blurry pans still lose tracking. Desktop Chrome may not decode HEVC: convert with `ffmpeg -i in.mp4 -c:v libx264 -crf 16 out.mp4`.
+A video shot without Opsis has no sensor file. The package ships a script that estimates one (Python 3 with OpenCV):
+
+```sh
+pip install opencv-python numpy
+python node_modules/opsis/tools/video-sensors.py clip.mp4 --fov 69   # writes clip.json
+```
+
+The rotation between frames stands in for the gyro, and the vertical vanishing point (walls, window frames, furniture) for gravity. The file has no `motion`, so `scale` stays null. It needs verticals in view, and fast blurry pans still lose tracking. Replay with the same `fov`. Desktop Chrome may not decode HEVC: convert with `ffmpeg -i in.mp4 -c:v libx264 -crf 16 out.mp4`.
 
 ## Requirements
 HTTPS, a back camera, and `deviceorientation`. WebGPU when available, else WebGL2.

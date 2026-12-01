@@ -84,7 +84,7 @@ Add `?debug` to any example page for the on-screen HUD and benchmark panel (`ops
 
 Phone recordings (`camera.html?record=1` with `.\tools\phone.ps1 -Record`) replay offline through the same tracker: `$env:OPSIS_REPLAY="recordings/<session>"; cargo test --release --test replay -- --ignored --nocapture`.
 
-Video replay in the browser: record with the debug HUD's Record button (or `record()` from `opsis/debug`), put the video and its `.json` in `recordings/`, and open `camera.html?replay=../recordings/<clip>.webm`. `tools/video-sensors.py` estimates the `.json` for a video shot without Opsis. See the package README.
+Video replay in the browser: record with the debug HUD's Record button (or `record()` from `opsis/debug`), put the video and its `.json` in `recordings/`, and open `camera.html?replay=../recordings/<clip>.webm`. `packages/opsis/tools/video-sensors.py` estimates the `.json` for a video shot without Opsis. See the package README.
 
 ## Status
 

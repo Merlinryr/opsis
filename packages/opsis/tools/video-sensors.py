@@ -1,7 +1,7 @@
 # Estimates the sensor file of a video shot without Opsis, for `start({ replay })`.
 # Gyro: rotation between frames. Gravity: the vertical vanishing point (needs walls, window frames or furniture in view).
 # No `motion`: a video has no metric scale.
-# python tools/video-sensors.py <video> [--fov 69] [--out <video>.json]
+# python node_modules/opsis/tools/video-sensors.py <video> [--fov 69] [--out <video>.json]   (pip install opencv-python numpy)
 import argparse, json, sys
 import cv2
 import numpy as np
