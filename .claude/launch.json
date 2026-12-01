@@ -6,6 +6,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["tools/serve.mjs"],
       "port": 8080
+    },
+    {
+      "name": "web-record",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["-e", "process.env.OPSIS_RECORD='1'; process.env.PORT='8090'; import('./tools/serve.mjs')"],
+      "port": 8090
     }
   ]
 }

@@ -36,16 +36,30 @@
 
     let sent = 0, acked = 0, failed = 0;
     const rec = Date.now();
+    // Read-back, grey conversion and upload run in a worker: on the main thread they stalled the tracking loop (15 fps on S24 FE).
+    const worker = new Worker(URL.createObjectURL(new Blob([`
+      let ctx;
+      onmessage = async ({ data: { bmp, url } }) => {
+        const { width: w, height: h } = bmp;
+        if (ctx?.canvas.width !== w || ctx.canvas.height !== h) ctx = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(bmp, 0, 0);
+        bmp.close();
+        // Same grey conversion as the GPU, so the replay sees exactly what the tracker saw.
+        const rgba = ctx.getImageData(0, 0, w, h).data, luma = new Uint8Array(w * h);
+        for (let i = 0; i < luma.length; i++) luma[i] = (77 * rgba[4 * i] + 150 * rgba[4 * i + 1] + 29 * rgba[4 * i + 2]) >> 8;
+        postMessage(await fetch(url, { method: "POST", body: luma }).then((r) => r.ok, () => false));
+      };
+    `], { type: "text/javascript" })));
+    // Uploads can arrive out of order, so each carries its index and time. Count server replies, not sends.
+    worker.onmessage = ({ data: ok }) => (ok ? acked++ : failed++);
     session.onFrame((f) => {
       const s = f.sensor, m = f.motion, { width: w, height: h } = f.image;
       hud.note(`REC ${acked}/${REC_FRAMES}${failed ? ` FAILED ${failed}` : ""}`);
       if (!s || sent >= REC_FRAMES) return;
-      // Same grey conversion as the GPU, so the replay sees exactly what the tracker saw.
-      const rgba = f.image.getContext("2d").getImageData(0, 0, w, h).data, luma = new Uint8Array(w * h);
-      for (let i = 0; i < luma.length; i++) luma[i] = (77 * rgba[4 * i] + 150 * rgba[4 * i + 1] + 29 * rgba[4 * i + 2]) >> 8;
-      // Uploads can arrive out of order, so each carries its index and time. Count server replies, not sends.
-      fetch(`/rec?s=${rec}&i=${sent++}&t=${f.time}&w=${w}&h=${h}&a=${s.alpha}&b=${s.beta}&g=${s.gamma}&fov=${FOV}${m ? `&ax=${m.x}&ay=${m.y}&az=${m.z}` : ""}`, { method: "POST", body: luma })
-        .then((r) => (r.ok ? acked++ : failed++), () => failed++);
+      // Absolute URL: a blob worker can't resolve relative ones.
+      const url = new URL(`/rec?s=${rec}&i=${sent++}&t=${f.time}&w=${w}&h=${h}&a=${s.alpha}&b=${s.beta}&g=${s.gamma}&fov=${FOV}${m ? `&ax=${m.x}&ay=${m.y}&az=${m.z}` : ""}`, location).href;
+      // createImageBitmap snapshots the canvas now (it is reused next frame) without a CPU read-back here.
+      createImageBitmap(f.image).then((bmp) => worker.postMessage({ bmp, url }, [bmp]), () => failed++);
     });
   };
 </script>
