@@ -8,6 +8,7 @@
 - Reuse existing logic across the app
 - When we switch tasks, suggest /compact or a new session.
 - Keep answers short by default.
+- Slowness is a bug. Never mistake patience for progress. When a workflow drags, stop waiting it out; diagnose the bottleneck, fix it before you run it again, and record reusable findings in your project notes.
 
 ## Coding rules
 - Do no create unnecessary new abstractions
