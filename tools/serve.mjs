@@ -5,8 +5,8 @@ import { readFile, writeFile, appendFile, mkdir } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 
 const root = normalize(join(import.meta.dirname, ".."));
-const allowed = ["examples", "packages"].map((d) => join(root, d) + sep);
-const types = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm" };
+const allowed = ["examples", "packages", "recordings"].map((d) => join(root, d) + sep);
+const types = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".mp4": "video/mp4", ".webm": "video/webm" };
 const port = Number(process.env.PORT ?? 8081);
 
 const RECORD = process.env.OPSIS_RECORD === "1";

@@ -84,6 +84,8 @@ Add `?debug` to any example page for the on-screen HUD and benchmark panel (`ops
 
 Phone recordings (`camera.html?record=1` with `.\tools\phone.ps1 -Record`) replay offline through the same tracker: `$env:OPSIS_REPLAY="recordings/<session>"; cargo test --release --test replay -- --ignored --nocapture`.
 
+Video replay in the browser: record with the debug HUD's Record button (or `record()` from `opsis/debug`), put the video and its `.json` in `recordings/`, and open `camera.html?replay=../recordings/<clip>.webm`. `tools/video-sensors.py` estimates the `.json` for a video shot without Opsis. See the package README.
+
 ## Status
 
 World tracking works on an iPhone 16e at 60 fps (milestone [M01](docs/milestones/M01_SLAM.md)); the SDK is in progress ([M02](docs/milestones/M02_SDK.md)). Known limits: height can creep a few percent on longer walks, metric scale is not yet reliable, and only one device has been measured. Opsis does SLAM only; the focus is making it stable and reliable ([M00](docs/milestones/M00_WEBAR_LIBRARY.md)). Proprietary.

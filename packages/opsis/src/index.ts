@@ -35,6 +35,18 @@ export interface StartOptions {
   vision?: boolean;
   /** Diagnostic: pyramid levels (default 4). */
   levels?: number;
+  /** Debug: plays a `record()` recording (`opsis/debug`) instead of the camera. Every frame is tracked once, in order. */
+  replay?: { video: string | Blob; sensors: Recording };
+}
+
+/** Sensor events recorded with a video. `t`: ms from the start of the video. */
+export interface Recording {
+  /** `screen.orientation.angle` while recording. */
+  angle: number;
+  width: number;
+  height: number;
+  orient: { t: number; alpha: number; beta: number; gamma: number }[];
+  motion: { t: number; x: number; y: number; z: number }[];
 }
 
 export interface Pose {
@@ -179,6 +191,7 @@ const nearest = <T>(list: Sample<T>[], t: number) =>
 
 /** Call from a user gesture: iOS asks for motion permission on the first call. Rejects if the camera is unavailable. */
 export function start(options: StartOptions = {}): Promise<Session> {
+  if (options.replay) return run(options, Promise.resolve("granted"));
   const DOE = DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> };
   const DME = DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> };
   // iOS only shows the permission prompts if they are requested right away in the tap, before any await.
@@ -210,17 +223,29 @@ async function run(o: StartOptions, permission: Promise<string>): Promise<Sessio
     motion.push({ t: performance.now(), x: a.x, y: a.y, z: a.z });
     if (motion.length > 120) motion.shift();
   };
-  addEventListener("deviceorientation", onOrient);
-  addEventListener("devicemotion", onMotion);
+  const replay = o.replay;
+  if (replay) orient.push(...replay.sensors.orient), motion.push(...replay.sensors.motion);
+  else addEventListener("deviceorientation", onOrient), addEventListener("devicemotion", onMotion);
 
   const video = document.createElement("video");
   Object.assign(video, { playsInline: true, muted: true });
-  const stream = await navigator.mediaDevices.getUserMedia({
+  const stream = replay ? null : await navigator.mediaDevices.getUserMedia({
     video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
     audio: false,
   });
-  video.srcObject = stream;
+  const src = replay && (typeof replay.video === "string" ? replay.video : URL.createObjectURL(replay.video));
+  if (src) video.src = src;
+  else video.srcObject = stream;
   await video.play();
+  const rec = replay?.sensors;
+  if (rec && (video.videoWidth !== rec.width || video.videoHeight !== rec.height))
+    throw new Error(`replay video is ${video.videoWidth}x${video.videoHeight}, recorded ${rec.width}x${rec.height}`);
+  // Rewind: frames played while the tracker loads would be lost.
+  if (replay) {
+    video.pause();
+    video.currentTime = 0;
+    await new Promise((done) => video.addEventListener("seeked", done, { once: true }));
+  }
   const cover = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover";
   const tracked = o.background !== "video" ? document.createElement("canvas") : null;
   const bg = tracked ?? video;
@@ -239,7 +264,7 @@ async function run(o: StartOptions, permission: Promise<string>): Promise<Sessio
   const shown = tracked ? [0, 1].map(() => new OffscreenCanvas(vw, vh).getContext("2d")!) : [];
   const bgCtx = tracked && Object.assign(tracked, { width: vw, height: vh }).getContext("2d")!;
   const frameCbs = new Set<(f: Frame) => void>(), statusCbs = new Set<(s: SessionStatus) => void>(), errorCbs = new Set<(e: unknown) => void>();
-  let inFlight = 0, slot = 0, gotVfc = false, vfcGaveUp = false, latest: Frame | null = null;
+  let inFlight = 0, slot = 0, gotVfc = false, vfcGaveUp = false, latest: Frame | null = null, lastMedia = -1, presented = -1;
   let status: SessionStatus = "running", userPaused = false;
   const setStatus = (next: SessionStatus) => {
     if (status === next) return;
@@ -251,17 +276,25 @@ async function run(o: StartOptions, permission: Promise<string>): Promise<Sessio
     if (status !== "running") return;
     if (meta) gotVfc = true;
     next();
-    if (inFlight >= 2) return;
+    // Replay: one frame at a time, the video paused while it is tracked.
+    const media = meta?.mediaTime ?? video.currentTime;
+    if (inFlight >= (replay ? 1 : 2) || (replay && media === lastMedia)) return;
+    if (replay) {
+      video.pause();
+      lastMedia = media;
+      if (meta && presented >= 0 && meta.presentedFrames > presented + 1) errorCbs.forEach((cb) => cb(new Error(`replay skipped ${meta.presentedFrames - presented - 1} frame(s) before ${media.toFixed(3)} s; lower session.video.playbackRate`)));
+      presented = meta?.presentedFrames ?? presented;
+    }
     inFlight++;
     const ctx = slots[slot & 1], shot = shown[slot++ & 1];
     try {
       const tc = performance.now();
       ctx.drawImage(video, 0, 0, w, h);
       shot?.drawImage(video, 0, 0);
-      const time = meta?.captureTime ?? meta?.expectedDisplayTime ?? now;
+      const time = replay ? media * 1000 : meta?.captureTime ?? meta?.expectedDisplayTime ?? now;
       const s = nearest(orient, time - sensorDelay), m = nearest(motion, time - sensorDelay);
       const t0 = performance.now();
-      const kps = await tracker.detect(ctx.canvas, s?.alpha ?? NaN, s?.beta ?? NaN, s?.gamma ?? NaN, screen.orientation?.angle ?? 0, time, m?.x ?? NaN, m?.y ?? NaN, m?.z ?? NaN, vision);
+      const kps = await tracker.detect(ctx.canvas, s?.alpha ?? NaN, s?.beta ?? NaN, s?.gamma ?? NaN, rec?.angle ?? screen.orientation?.angle ?? 0, time, m?.x ?? NaN, m?.y ?? NaN, m?.z ?? NaN, vision);
       if (session.status === "stopped") return;
       const f = new Frame(tracker.pose(), time, kps, ctx.canvas, s, m, { copy: t0 - tc, detect: performance.now() - t0, split: tracker.split_ms(), threshold: tracker.threshold() });
       latest = f;
@@ -272,12 +305,14 @@ async function run(o: StartOptions, permission: Promise<string>): Promise<Sessio
       if (!errorCbs.size) console.error(e);
     } finally {
       inFlight--;
+      if (replay && status === "running" && !video.ended) video.play().catch(() => {});
     }
   };
   // requestVideoFrameCallback never fires for some hidden videos: fall back to requestAnimationFrame.
   const next = () => ("requestVideoFrameCallback" in video && !vfcGaveUp ? video.requestVideoFrameCallback(frame) : requestAnimationFrame(frame));
-  setTimeout(() => (vfcGaveUp = !gotVfc) && requestAnimationFrame(frame), 500);
-  next();
+  if (!replay) setTimeout(() => (vfcGaveUp = !gotVfc) && requestAnimationFrame(frame), 500);
+  // The first replay frame is already shown: no frame callback comes for it.
+  replay ? frame(performance.now()) : next();
 
   const pause = () => {
     if (status !== "running") return;
@@ -286,6 +321,8 @@ async function run(o: StartOptions, permission: Promise<string>): Promise<Sessio
   };
   const resume = () => {
     if (status !== "paused") return;
+    // A replay restarts from the beginning, so the map does too.
+    if (video.ended) (tracker.reset(), (lastMedia = presented = -1));
     setStatus("running");
     video.play().then(next, (e) => errorCbs.forEach((cb) => cb(e)));
   };
@@ -295,7 +332,8 @@ async function run(o: StartOptions, permission: Promise<string>): Promise<Sessio
     for (const cb of errorCbs) cb(new Error("camera stream ended"));
     session.stop();
   };
-  for (const t of stream.getTracks()) t.addEventListener("ended", fail);
+  for (const t of stream?.getTracks() ?? []) t.addEventListener("ended", fail);
+  if (replay) video.addEventListener("ended", () => status === "running" && setStatus("paused"));
 
   const sub = <T>(set: Set<T>) => (cb: T) => (set.add(cb), () => void set.delete(cb));
   const session: Session = {
@@ -316,7 +354,9 @@ async function run(o: StartOptions, permission: Promise<string>): Promise<Sessio
       removeEventListener("deviceorientation", onOrient);
       removeEventListener("devicemotion", onMotion);
       document.removeEventListener("visibilitychange", onVisibility);
-      for (const t of stream.getTracks()) (t.removeEventListener("ended", fail), t.stop());
+      for (const t of stream?.getTracks() ?? []) (t.removeEventListener("ended", fail), t.stop());
+      video.pause();
+      if (src && typeof replay?.video !== "string") URL.revokeObjectURL(src);
       bg.remove();
       // Wait for running detects to finish: freeing the tracker mid-call would crash.
       const free = () => (inFlight ? setTimeout(free, 50) : tracker.free());

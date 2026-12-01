@@ -4,7 +4,7 @@
 <title>opsis camera</title>
 <link rel="stylesheet" href="style.css">
 <div id="app"></div>
-<p id="status">Tap Start. Params: ?backend=webgl ?fov=69 ?delay=0 ?vision=0 ?record=1 ?frames=300 ?levels=4</p>
+<p id="status">Tap Start. Params: ?backend=webgl ?fov=69 ?delay=0 ?vision=0 ?record=1 ?frames=300 ?levels=4 ?replay=clip.webm (+ clip.json)</p>
 <button id="start">Start</button>
 <script type="module">
   import { start } from "../packages/opsis/dist/index.js";
@@ -19,7 +19,13 @@
   document.getElementById("start").onclick = async (e) => {
     e.target.hidden = true;
     status.hidden = true;
+    // The sensor file sits next to the video, same name.
+    const clip = params.get("replay");
+    const sensors = clip && (await fetch(clip.replace(/\.\w+$/, ".json")).then((r) => r.json()).catch((err) => void ((status.hidden = false), (status.textContent = `replay: ${err}`))));
+    if (clip && !sensors) return;
+    const replay = clip && { video: clip, sensors };
     const session = await start({
+      replay,
       mount: document.getElementById("app"),
       fov: FOV, sensorDelay: DELAY, vision: params.get("vision") !== "0", levels: num("levels", 0), backend: params.get("backend") ?? "auto",
     }).catch((err) => void ((status.hidden = false), (status.textContent = err)));

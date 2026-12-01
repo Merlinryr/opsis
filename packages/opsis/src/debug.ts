@@ -1,4 +1,4 @@
-import type { Frame, Session, TrackingState } from "./index.js";
+import type { Frame, Recording, Session, TrackingState } from "./index.js";
 
 export interface DebugOptions {
   /** Defaults to `session.mount`, else the page (fixed, full screen). */
@@ -98,6 +98,18 @@ export function debug(session: Session, options: DebugOptions = {}): Debug {
   };
   toggleLayer("corners", "Corners");
   toggleLayer("grid", "Grid");
+  let recording: ReturnType<typeof record> | null = null;
+  if (session.video.srcObject) {
+    const rec = button("Record", async () => {
+      if (!recording) return (recording = record(session)), (rec.textContent = "Stop");
+      const { video, sensors } = await recording.stop();
+      recording = null;
+      rec.textContent = "Record";
+      const name = `opsis-${Date.now()}`;
+      download(video, `${name}.${video.type.includes("mp4") ? "mp4" : "webm"}`);
+      download(new Blob([JSON.stringify(sensors)], { type: "application/json" }), `${name}.json`);
+    });
+  }
   box.onclick = () => ((collapsed = !collapsed), (bar.hidden = text.hidden = collapsed), last && draw(last));
 
   function report(): Report {
@@ -212,8 +224,41 @@ export function debug(session: Session, options: DebugOptions = {}): Debug {
     },
     dispose() {
       off();
+      recording?.stop();
       overlay.remove();
       box.remove();
     },
   };
+}
+
+/** Records the camera video and the motion sensors, for `start({ replay })`. */
+export function record(session: Session): { stop(): Promise<{ video: Blob; sensors: Recording }> } {
+  const recorder = new MediaRecorder(session.video.srcObject as MediaStream, { videoBitsPerSecond: 8e6 });
+  const chunks: Blob[] = [], { videoWidth: width, videoHeight: height } = session.video;
+  const sensors: Recording = { angle: screen.orientation?.angle ?? 0, width, height, orient: [], motion: [] };
+  // shortcut: t0 is the recorder start, not the first encoded frame (tens of ms off); tune `sensorDelay` on replay.
+  let t0 = performance.now();
+  recorder.onstart = () => (t0 = performance.now());
+  recorder.ondataavailable = (e) => chunks.push(e.data);
+  const onOrient = (e: DeviceOrientationEvent) =>
+    e.alpha !== null && e.beta !== null && e.gamma !== null && sensors.orient.push({ t: performance.now() - t0, alpha: e.alpha, beta: e.beta, gamma: e.gamma });
+  const onMotion = ({ acceleration: a }: DeviceMotionEvent) =>
+    a?.x != null && a.y != null && a.z != null && sensors.motion.push({ t: performance.now() - t0, x: a.x, y: a.y, z: a.z });
+  addEventListener("deviceorientation", onOrient);
+  addEventListener("devicemotion", onMotion);
+  recorder.start();
+  return {
+    stop: () => new Promise((done) => {
+      removeEventListener("deviceorientation", onOrient);
+      removeEventListener("devicemotion", onMotion);
+      recorder.onstop = () => done({ video: new Blob(chunks, { type: recorder.mimeType }), sensors });
+      recorder.stop();
+    }),
+  };
+}
+
+function download(blob: Blob, name: string) {
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }

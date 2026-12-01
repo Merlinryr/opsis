@@ -41,6 +41,7 @@ engine.runRenderLoop(() => session.frame && updateCamera(camera, session.frame, 
 | `sensorDelay` | `0` | ms the motion sensor leads the camera. |
 | `maxSide` | `640` | Processing size of the long side, px. |
 | `wasm` | bundled | URL of `opsis_bg.wasm` if your bundler does not resolve it. |
+| `replay` | none | Debug: `{ video, sensors }` from `record()` (below) replaces the camera. Every frame is tracked once, in order, at its video time. |
 
 `load(wasm?)`: fetch and compile the wasm early (optional).
 
@@ -90,6 +91,21 @@ const hud = debug(session); // or debug(session, { corners: false, grid: true, p
 - `hud.note(text)` adds a line, `hud.report()` returns the JSON, `hud.toggle()` shows or hides it, `hud.dispose()` removes it.
 
 The examples load it lazily with `?debug` in the URL.
+
+### Recording and replay
+The SLAM needs the motion sensors, so a plain video gives no pose. Record both on the phone, then replay them anywhere (desktop included):
+
+```js
+import { record } from "opsis/debug";
+const rec = record(session);          // or the HUD's Record button: downloads opsis-<time>.webm|mp4 + .json
+const { video, sensors } = await rec.stop();
+
+const replay = await start({ replay: { video, sensors }, fov: 69 }); // video: Blob or URL
+```
+
+A replay pauses (`status` `"paused"`) at the end of the clip; `resume()` plays it again on a new map. Pass the `fov` and `sensorDelay` the recording phone uses: they are not in the file. `examples/camera.html?replay=clip.webm` replays `clip.webm` with `clip.json`.
+
+A video shot without Opsis has no sensor file. `tools/video-sensors.py <video> [--fov 69]` (Python, OpenCV) estimates one: the rotation between frames stands in for the gyro, and the vertical vanishing point (walls, window frames, furniture) for gravity. It writes `<video>.json` with no `motion` (no scale). It needs verticals in view, and fast blurry pans still lose tracking. Desktop Chrome may not decode HEVC: convert with `ffmpeg -i in.mp4 -c:v libx264 -crf 16 out.mp4`.
 
 ## Requirements
 HTTPS, a back camera, and `deviceorientation`. WebGPU when available, else WebGL2.
